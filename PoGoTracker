@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PoGO Background Tracker</title>
+    <style>
+        :root {
+            --special-gradient: linear-gradient(135deg, #6e45e2 0%, #88d3ce 100%);
+            --bg-body: #f4f7f6;
+            --text-dark: #2d3436;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg-body);
+            color: var(--text-dark);
+            margin: 0;
+            padding: 20px;
+        }
+
+        header {
+            text-align: center;
+            margin-bottom: 30px;
+        }
+
+        /* Progresso */
+        .progress-container {
+            max-width: 600px;
+            margin: 0 auto 30px;
+            background: white;
+            padding: 20px;
+            border-radius: 15px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.05);
+        }
+
+        .progress-info {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 10px;
+            font-weight: bold;
+        }
+
+        .progress-bar-bg {
+            width: 100%;
+            height: 20px;
+            background: #eee;
+            border-radius: 10px;
+            overflow: hidden;
+        }
+
+        .progress-bar-fill {
+            height: 100%;
+            width: 0%;
+            background: var(--special-gradient);
+            transition: width 0.6s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+
+        /* Ricerca */
+        #searchBar {
+            width: 100%;
+            max-width: 400px;
+            padding: 12px;
+            border: 2px solid #ddd;
+            border-radius: 25px;
+            display: block;
+            margin: 0 auto 30px;
+            font-size: 16px;
+        }
+
+        /* Griglia Card */
+        .tracker-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+            gap: 20px;
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+
+        .pkmn-card {
+            background: white;
+            border-radius: 20px;
+            padding: 15px;
+            text-align: center;
+            border: 2px solid transparent;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.05);
+        }
+
+        .pkmn-card:hover { transform: translateY(-5px); }
+
+        .pkmn-card.is-owned {
+            border-color: #6e45e2;
+            background: var(--special-gradient);
+            color: white;
+        }
+
+        .pkmn-card img {
+            width: 100px;
+            height: 100px;
+            filter: grayscale(100%);
+            transition: 0.3s;
+        }
+
+        .pkmn-card.is-owned img { filter: grayscale(0%); }
+
+        .pkmn-info h3 { margin: 10px 0 5px; font-size: 1.1rem; }
+        .pkmn-info p { margin: 0; font-size: 0.8rem; opacity: 0.8; }
+
+        .status-badge {
+            display: inline-block;
+            margin-top: 10px;
+            font-size: 0.7rem;
+            font-weight: bold;
+            text-transform: uppercase;
+            padding: 4px 8px;
+            border-radius: 10px;
+            background: #eee;
+            color: #666;
+        }
+
+        .is-owned .status-badge { background: rgba(255,255,255,0.2); color: white; }
+    </style>
+</head>
+<body>
+
+<header>
+    <h1>✨ PoGO Background Tracker</h1>
+    <p>Tieni traccia dei tuoi Sfondi Speciali</p>
+</header>
+
+<div class="progress-container">
+    <div class="progress-info">
+        <span>Collezione: <span id="progress-text">0/0</span></span>
+        <span id="progress-percent">0%</span>
+    </div>
+    <div class="progress-bar-bg"><div id="progress-fill" class="progress-bar-fill"></div></div>
+</div>
+
+<input type="text" id="searchBar" placeholder="Cerca Pokémon, evento o città..." onkeyup="filterCards()">
+
+<div class="tracker-grid" id="mainGrid"></div>
+
+<script>
+    // DATABASE INIZIALE
+    const pokemonData = [
+        { id: "necrozma-madrid", name: "Necrozma", event: "GO Fest 2024", location: "Madrid", sprite: "800" },
+        { id: "necrozma-sendai", name: "Necrozma", event: "GO Fest 2024", location: "Sendai", sprite: "800" },
+        { id: "necrozma-nyc", name: "Necrozma", event: "GO Fest 2024", location: "New York", sprite: "800" },
+        { id: "palkia-origin", name: "Palkia (Origine)", event: "Tour Sinnoh", location: "Global", sprite: "484-origin" },
+        { id: "dialga-origin", name: "Dialga (Origine)", event: "Tour Sinnoh", location: "Global", sprite: "483-origin" },
+        { id: "rayquaza-2023", name: "Rayquaza", event: "GO Fest 2023", location: "Global/Live", sprite: "384" },
+        { id: "solgaleo-wormhole", name: "Solgaleo", event: "Ultra Space", location: "Global", sprite: "791" },
+        { id: "lunala-wormhole", name: "Lunala", event: "Ultra Space", location: "Global", sprite: "792" },
+        { id: "eevee-seoul", name: "Eevee Safari", event: "City Safari", location: "Seoul", sprite: "133" },
+        { id: "skiddo-jakarta", name: "Skiddo Safari", event: "City Safari", location: "Jakarta", sprite: "672" }
+    ];
+
+    const grid = document.getElementById('mainGrid');
+
+    function renderCards() {
+        grid.innerHTML = '';
+        pokemonData.forEach(pkmn => {
+            const isOwned = localStorage.getItem(pkmn.id) === 'owned';
+            const card = document.createElement('div');
+            card.className = `pkmn-card ${isOwned ? 'is-owned' : ''}`;
+            card.id = pkmn.id;
+            card.onclick = () => toggleOwned(pkmn.id);
+            card.innerHTML = `
+                <img src="https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${pkmn.sprite.split('-')[0]}.png">
+                <div class="pkmn-info">
+                    <h3>${pkmn.name}</h3>
+                    <p>${pkmn.event}</p>
+                    <p><strong>${pkmn.location}</strong></p>
+                    <span class="status-badge">${isOwned ? 'Catturato' : 'Mancante'}</span>
+                </div>
+            `;
+            grid.appendChild(card);
+        });
+        updateProgress();
+    }
+
+    function toggleOwned(id) {
+        if (localStorage.getItem(id) === 'owned') {
+            localStorage.removeItem(id);
+        } else {
+            localStorage.setItem(id, 'owned');
+        }
+        renderCards();
+    }
+
+    function updateProgress() {
+        const total = pokemonData.length;
+        const owned = pokemonData.filter(p => localStorage.getItem(p.id) === 'owned').length;
+        const percent = total > 0 ? Math.round((owned / total) * 100) : 0;
+        document.getElementById('progress-fill').style.width = percent + '%';
+        document.getElementById('progress-text').innerText = `${owned}/${total}`;
+        document.getElementById('progress-percent').innerText = percent + '%';
+    }
+
+    function filterCards() {
+        const q = document.getElementById('searchBar').value.toLowerCase();
+        document.querySelectorAll('.pkmn-card').forEach(card => {
+            card.style.display = card.innerText.toLowerCase().includes(q) ? 'block' : 'none';
+        });
+    }
+
+    window.onload = renderCards;
+</script>
+
+</body>
+</html>
